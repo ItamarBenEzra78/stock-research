@@ -94,7 +94,11 @@ def main():
         stripped = line.strip()
 
         if not buf and stripped.startswith("."):
-            handle_shortcut(con, stripped)
+            try:
+                handle_shortcut(con, stripped)
+            except EOFError:          # .quit
+                print("Bye.")
+                break
             continue
 
         buf += " " + line if buf else line

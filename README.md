@@ -44,8 +44,11 @@ ticker | max_dd_pct
 (10 rows)
 ```
 
-> Screenshot placeholder: `docs/screenshots/query-shell.png` — capture the
-> shell after running query #8 from [`EXAMPLES.md`](EXAMPLES.md).
+![query.py running the max-drawdown query on a real Yahoo Finance load](docs/screenshots/query-shell.png)
+
+*Genuine output of `python query.py` after `python fetch.py AAPL MSFT JPM NVDA`
+(40,385 daily price rows); the SQL is query #8 in [`EXAMPLES.md`](EXAMPLES.md).
+Interactive prompts trimmed for readability.*
 
 ## Architecture
 
