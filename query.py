@@ -3,8 +3,13 @@ Stock Research — Interactive SQL REPL.
 Query your stock database with plain SQL, results printed as tables.
 """
 
+import argparse
 import sys
+from pathlib import Path
+from typing import List, Optional
+
 import duckdb
+
 from config import DB_PATH
 
 WELCOME = """
@@ -16,6 +21,34 @@ Type SQL queries, or use these shortcuts:
   .count     — row counts per table
   .quit      — exit
 """
+
+
+class StatementBuffer:
+    """Collects REPL lines until a statement is complete.
+
+    A statement ends with ``;`` or with a blank line. Lines are joined with
+    newlines rather than spaces so a trailing ``-- comment`` only hides its own
+    line and not the rest of the statement.
+    """
+
+    def __init__(self) -> None:
+        self.lines: List[str] = []
+
+    @property
+    def pending(self) -> bool:
+        return bool(self.lines)
+
+    def feed(self, line: str) -> Optional[str]:
+        """Add a line; return the finished SQL text when the statement is complete."""
+        stripped = line.strip()
+        if stripped:
+            self.lines.append(line)
+        complete = stripped.endswith(";") or (not stripped and self.pending)
+        if not complete:
+            return None
+        sql = "\n".join(self.lines).strip()
+        self.lines = []
+        return sql or None
 
 
 def print_result(result, description):
@@ -55,7 +88,10 @@ def print_result(result, description):
 
 def handle_shortcut(con, cmd):
     if cmd == ".tables":
-        con.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='main' ORDER BY 1")
+        con.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema='main' ORDER BY 1"
+        )
         print_result(con, con.description)
     elif cmd == ".schema":
         con.execute("""
@@ -67,7 +103,8 @@ def handle_shortcut(con, cmd):
         print_result(con, con.description)
     elif cmd == ".count":
         tables = con.execute(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema='main' ORDER BY 1"
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema='main' ORDER BY 1"
         ).fetchall()
         for (t,) in tables:
             count = con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
@@ -78,37 +115,27 @@ def handle_shortcut(con, cmd):
         print(f"Unknown command: {cmd}")
 
 
-def main():
-    con = duckdb.connect(DB_PATH, read_only=True)
-    print(WELCOME.format(db=DB_PATH))
-
-    buf = ""
+def repl(con, db_path):
+    print(WELCOME.format(db=db_path))
+    buf = StatementBuffer()
     while True:
         try:
-            prompt = "sql> " if not buf else "...> "
-            line = input(prompt)
+            line = input("...> " if buf.pending else "sql> ")
         except (EOFError, KeyboardInterrupt):
             print("\nBye.")
             break
 
         stripped = line.strip()
-
-        if not buf and stripped.startswith("."):
+        if not buf.pending and stripped.startswith("."):
             try:
                 handle_shortcut(con, stripped)
-            except EOFError:          # .quit
+            except EOFError:  # .quit
                 print("Bye.")
                 break
             continue
 
-        buf += " " + line if buf else line
-
-        if not stripped.endswith(";") and stripped:
-            continue
-
-        sql = buf.strip()
-        buf = ""
-        if not sql:
+        sql = buf.feed(line)
+        if sql is None:
             continue
 
         try:
@@ -117,10 +144,26 @@ def main():
                 print_result(result, result.description)
             else:
                 print("OK")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 — keep the shell alive on bad SQL
             print(f"ERROR: {e}")
 
-    con.close()
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Interactive SQL shell over stocks.db")
+    parser.add_argument("--db", type=Path, default=DB_PATH, help="DuckDB file to open")
+    args = parser.parse_args(argv)
+
+    if not args.db.exists():
+        sys.exit(
+            f"Database not found: {args.db}\n"
+            "Run `python fetch.py` first to build it."
+        )
+
+    con = duckdb.connect(str(args.db), read_only=True)
+    try:
+        repl(con, args.db)
+    finally:
+        con.close()
 
 
 if __name__ == "__main__":
