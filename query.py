@@ -6,7 +6,7 @@ Query your stock database with plain SQL, results printed as tables.
 import argparse
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Optional
 
 import duckdb
 
@@ -32,7 +32,7 @@ class StatementBuffer:
     """
 
     def __init__(self) -> None:
-        self.lines: List[str] = []
+        self.lines: list[str] = []
 
     @property
     def pending(self) -> bool:
