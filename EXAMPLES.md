@@ -9,6 +9,11 @@ depend on when you last ran `fetch.py` / `update.py`.
 > `date_trunc`, `LAG`, `arg_max`, and `INTERVAL` arithmetic — all standard in
 > DuckDB ≥ 0.9.
 
+> **Which price column?** `close` is Yahoo's split-adjusted close;
+> `adj_close` is additionally adjusted for dividends. Queries #2, #3 and
+> #6–#9 use `close`, so they measure **price returns (dividends excluded)**.
+> Use `adj_close` for total returns — see #13 for the difference.
+
 ---
 
 ## 1. Latest close per ticker
@@ -178,22 +183,28 @@ JOIN rets b ON a.date = b.date AND a.ticker = 'AAPL' AND b.ticker = 'MSFT';
 
 Returns: a single correlation coefficient. Swap the ticker pair as needed.
 
-## 10. Stock splits and how they affect raw vs. adjusted close
+## 10. Data-quality check — no discontinuity across split dates
 
 ```sql
 SELECT s.ticker, s.date AS split_date, s.ratio,
-       p_before.close      AS close_before,
-       p_after.close       AS close_after,
-       p_after.adj_close   AS adj_close_after
+       ROUND(p_before.close, 2)                 AS close_before,
+       ROUND(p_after.close, 2)                  AS close_after,
+       ROUND(p_before.close / p_after.close, 2) AS day_ratio,
+       CASE WHEN ABS(p_before.close / p_after.close - 1) > 0.25
+            THEN 'CHECK' ELSE 'ok' END          AS status
 FROM splits s
 JOIN prices p_before ON p_before.ticker = s.ticker
                     AND p_before.date = (SELECT MAX(date) FROM prices
                                          WHERE ticker = s.ticker AND date < s.date)
 JOIN prices p_after  ON p_after.ticker = s.ticker AND p_after.date = s.date
-ORDER BY s.date DESC;
+ORDER BY s.ticker, s.date DESC;
 ```
 
-Returns one row per split, showing why `adj_close` exists.
+Returns one row per split. Because `close` is already split-adjusted, the
+close just before a split and the close on the split date should differ by a
+normal day's move (`day_ratio` ≈ 1), **not** by the split ratio. A row marked
+`CHECK` means a stale, unadjusted series slipped in — rerun `fetch.py` for
+that ticker.
 
 ## 11. Data-quality check — missing trading days
 
@@ -229,6 +240,36 @@ ORDER BY pe_vs_sector;
 
 Returns: `ticker · sector · pe_ratio · sector_pe · pe_vs_sector` — < 1 means
 cheaper than sector peers on this single metric.
+
+## 13. Price return vs. total return (10 years)
+
+```sql
+WITH span AS (
+    SELECT ticker,
+           MIN(date)                AS from_date,
+           MAX(date)                AS to_date,
+           arg_min(close, date)     AS first_close,
+           arg_max(close, date)     AS last_close,
+           arg_min(adj_close, date) AS first_adj,
+           arg_max(adj_close, date) AS last_adj
+    FROM prices
+    WHERE date >= current_date - INTERVAL 10 YEAR
+    GROUP BY ticker
+)
+SELECT ticker, from_date, to_date,
+       ROUND((last_close / first_close - 1) * 100, 1) AS price_return_pct,
+       ROUND((last_adj / first_adj - 1) * 100, 1)     AS total_return_pct,
+       ROUND((last_adj / first_adj - last_close / first_close) * 100, 1)
+                                                      AS dividend_contribution_pct
+FROM span
+ORDER BY dividend_contribution_pct DESC;
+```
+
+Returns: `ticker · from_date · to_date · price_return_pct · total_return_pct ·
+dividend_contribution_pct`. The gap between the two returns is what reinvested
+dividends added — for a steady payer such as JNJ it is large (10 years to
+2026-10-12: +123% price return vs. +193% total return), for a non-payer it is
+zero.
 
 ---
 
