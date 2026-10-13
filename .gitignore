@@ -1,4 +1,14 @@
+# data
 *.db
+*.wal
+
+# python
 __pycache__/
 *.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
 .env
+
+# os
+.DS_Store

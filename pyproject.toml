@@ -1,0 +1,21 @@
+[project]
+name = "stock-research"
+version = "0.2.0"
+description = "Yahoo Finance -> DuckDB equity warehouse with an analytical SQL query library"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Itamar Ben Ezra" }]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["UP017"]  # datetime.UTC needs Python 3.11; we support 3.9
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["ignore::DeprecationWarning", "ignore:urllib3 v2 only supports OpenSSL"]
