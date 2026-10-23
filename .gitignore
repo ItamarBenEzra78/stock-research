@@ -12,3 +12,8 @@ __pycache__/
 
 # os
 .DS_Store
+
+# project contract
+*.duckdb
+*.duckdb.wal
+.claude/settings.local.json
